@@ -1,9 +1,12 @@
 {
   "imports": {
-    "@swamp-club/swamp-lib": "jsr:@swamp-club/swamp-lib@0.20260805.12"
+    "@swamp-club/swamp-lib": "jsr:@swamp-club/swamp-lib@0.20260728.11",
+    "@std/assert": "jsr:@std/assert@1",
+    "@std/async": "jsr:@std/async@1"
   },
   "tasks": {
-    "start": "deno run --allow-net --allow-env server.ts",
-    "dev": "deno run --allow-net --allow-env --watch server.ts"
+    "start": "deno run --allow-net --allow-env --allow-read server.ts",
+    "dev": "deno run --allow-net --allow-env --allow-read --watch server.ts",
+    "test": "deno test --allow-net --allow-env --allow-read"
   }
 }

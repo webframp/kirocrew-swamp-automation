@@ -69,8 +69,16 @@ async function resolveToken(appConfig: AppConfig, serveUrl: string): Promise<str
 
 let client: SwampQueryClient | null = null;
 let currentServeUrl = "";
+let lastConnectFailure = 0;
+const CONNECT_COOLDOWN_MS = 5000; // Don't retry for 5s after a failure
 
 async function getClient(): Promise<SwampQueryClient> {
+  // Fast-fail if we recently failed to connect
+  const now = Date.now();
+  if (lastConnectFailure && (now - lastConnectFailure) < CONNECT_COOLDOWN_MS) {
+    throw new Error(`Serve unreachable at ${currentServeUrl || 'unknown'} (retrying in ${Math.ceil((CONNECT_COOLDOWN_MS - (now - lastConnectFailure)) / 1000)}s)`);
+  }
+
   const appConfig = await loadAppConfig();
   const serveUrl = resolveServeUrl(appConfig);
 
@@ -78,6 +86,7 @@ async function getClient(): Promise<SwampQueryClient> {
   if (client && currentServeUrl !== serveUrl) {
     client.close();
     client = null;
+    lastConnectFailure = 0; // Reset cooldown on URL change
   }
 
   if (client?.connected) return client;
@@ -87,15 +96,32 @@ async function getClient(): Promise<SwampQueryClient> {
   client = new SwampQueryClient({
     url: serveUrl,
     token: token || undefined,
+    connectTimeoutMs: 5000,
   });
-  await client.connect();
-  return client;
+  try {
+    await client.connect();
+    lastConnectFailure = 0;
+    return client;
+  } catch (err) {
+    lastConnectFailure = Date.now();
+    client = null;
+    throw new Error(`Cannot connect to swamp serve at ${serveUrl}: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 
 async function handleStatus(): Promise<Response> {
-  const c = await getClient();
+  let c: SwampQueryClient;
+  try {
+    c = await getClient();
+  } catch (err) {
+    // Serve unreachable — return empty state with error info
+    return json({
+      models: [], workflows: [], data: [], runs: [], extensions: [],
+      serve: { running: false, error: err instanceof Error ? err.message : String(err) },
+    });
+  }
   const [models, workflows, data, runs, extensions] = await Promise.allSettled([
     c.modelSearch(),
     c.workflowSearch(),
@@ -227,12 +253,24 @@ async function handleModelRun(req: Request): Promise<Response> {
   const body = await req.json();
   const { model, method, input } = body;
   if (!model || !method) return json({ error: "model and method required" }, 400);
-  const c = await getClient();
-  // model.method.run is a streaming operation — we use a simpler request
-  // that waits for the done/error frame
+  let c: SwampQueryClient;
+  try { c = await getClient(); } catch (err) { return errorResponse(err); }
   const payload: Record<string, unknown> = { modelOrType: model, method };
   if (input) payload.input = input;
   const result = await c.request("model.method.run", payload);
+  return json(result);
+}
+
+async function handleWorkflowRun(req: Request): Promise<Response> {
+  if (req.method !== "POST") return json({ error: "POST required" }, 405);
+  const body = await req.json();
+  const { workflow, inputs } = body;
+  if (!workflow) return json({ error: "workflow name required" }, 400);
+  let c: SwampQueryClient;
+  try { c = await getClient(); } catch (err) { return errorResponse(err); }
+  const payload: Record<string, unknown> = { workflowIdOrName: workflow };
+  if (inputs) payload.inputs = inputs;
+  const result = await c.request("workflow.run", payload);
   return json(result);
 }
 
@@ -291,6 +329,8 @@ async function handler(req: Request): Promise<Response> {
         return await handleModelDescribe(url);
       case "/model/run":
         return await handleModelRun(req);
+      case "/workflow/run":
+        return await handleWorkflowRun(req);
       case "/workflows":
         return await handleWorkflows();
       case "/data":

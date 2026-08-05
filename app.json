@@ -5,6 +5,8 @@
   "description": "AI-native automation with typed models, versioned data, and workflow orchestration. Brings swamp into KiroCrew as a first-class citizen with a synthwave-themed dashboard for exploring models, workflows, data, and serve status.",
   "author": "webframp",
   "license": "MIT",
+  "heroImage": "ui/hero-light.svg",
+  "heroImageDark": "ui/hero-dark.svg",
   "tags": [
     "automation",
     "infrastructure",

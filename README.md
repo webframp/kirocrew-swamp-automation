@@ -1,20 +1,24 @@
 # Swamp Automation — KiroCrew App
 
-A KiroCrew app that makes swamp a first-class citizen in your crew. Agents
-prefer swamp for all automation, infrastructure, and orchestration tasks, and
-a synthwave-themed dashboard visualizes your models, workflows, data, and
-serve status.
+Brings [swamp](https://swamp-club.com) into KiroCrew as a first-class citizen.
+Agents prefer swamp for all automation, a Deno backend connects to swamp serve
+over WebSocket, and a synthwave-themed dashboard visualizes your models,
+workflows, data, and serve status in real time.
 
 ## What It Does
 
-1. **Installs swamp CLI** on the host if not already present.
-2. **Wires the upstream swamp skill** into KiroCrew's skill scanner via
-   `skills.extra_paths` — no content duplication, always in sync with
-   the CLI.
-3. **Ships a swamp agent** with shell access that works through the swamp
-   CLI using observation-first patterns.
-4. **Provides a dashboard** showing live state: models, workflows, recent
-   runs, data snapshots, serve status, and installed extensions.
+- **Swamp agent** with shell access that works through the swamp CLI using
+  observation-first patterns
+- **Thin behavioral skill** that triggers on automation keywords and routes
+  agents to use swamp (references the upstream skill — no duplication)
+- **Dashboard view** showing live counts and lists: models, workflows, runs,
+  data artifacts, extensions, serve status
+- **Ecosystem view** (experimental) — a pixel-art swamp world where models
+  are gators, workflows are vines, data is fireflies, runs are turtles, and
+  scheduled workflows are frogs on lily pads. Zoomable, pannable, draggable,
+  with interactive tooltips and method execution.
+- **Deno backend** that speaks the swamp serve WebSocket protocol directly
+  via `@swamp-club/swamp-lib` — no subprocess shelling
 
 ## Install
 
@@ -23,87 +27,120 @@ kirocrew app install /path/to/kirocrew-swamp-automation
 kirocrew app enable swamp-automation
 ```
 
-Or via the REST API:
-
-```bash
-curl -X POST http://localhost:5476/api/apps/install \
-  -H 'Content-Type: application/json' \
-  -d '{"source": "/path/to/kirocrew-swamp-automation"}'
-
-curl -X POST http://localhost:5476/api/apps/swamp-automation/enable
-```
-
-## What Happens on Enable
-
-The `setup.sh` script runs and:
-
-- Downloads the swamp binary from GitHub releases (if `swamp` is not on PATH)
-- Adds `~/.kiro/skills` to `config.json` → `skills.extra_paths`
-- Runs `swamp repo init --tool kiro` to install the upstream skill files
+On enable, `setup.sh` runs and:
+1. Installs Deno (if not present)
+2. Installs the swamp CLI from GitHub releases (if not present)
+3. Adds `~/.kiro/skills` to KiroCrew's `skills.extra_paths` config
+4. Runs `swamp repo init --tool kiro` to install the upstream skill
 
 All steps are idempotent.
+
+## Configuration
+
+Click the gear icon (⚙) in the dashboard header to open settings.
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| Serve URL | `ws://127.0.0.1:9090` | WebSocket URL of your swamp serve instance |
+| Server Token | auto-resolved | Token in `name.secret` format for authentication |
+
+**Defaults work out of the box** when:
+- `swamp serve` is running locally, or
+- An SSH reverse tunnel forwards port 9090 from a remote serve instance, or
+- `SWAMP_SERVE_URL` is set in the gateway's environment
+
+The token auto-resolves from `~/.config/swamp/servers.json` (written by
+`swamp auth server-login`). Only configure it manually if the credential
+store doesn't have it.
+
+Configuration precedence (highest wins):
+1. App config (set via the settings panel)
+2. Environment variables (`SWAMP_SERVE_URL`, `SWAMP_SERVER_TOKEN`)
+3. Swamp credential store
+4. Built-in defaults
 
 ## Structure
 
 ```
 swamp-automation/
-├── app.json                        ← Manifest
+├── app.json                        Manifest
 ├── agents/
-│   └── swamp.json                  ← Agent with execute_bash + swamp expertise
+│   └── swamp.json                  Agent (execute_bash + swamp expertise)
 ├── skills/
 │   └── swamp-automation/
-│       └── SKILL.md                ← Thin behavioral wiring (not the full skill)
+│       └── SKILL.md                Behavioral wiring (thin, no content duplication)
+├── backend/
+│   ├── deno.json                   Deno config + @swamp-club/swamp-lib import
+│   ├── server.ts                   HTTP server (routes for dashboard)
+│   ├── swamp_client.ts             WebSocket client for swamp serve protocol
+│   ├── start.sh                    Launcher (adds deno to PATH)
+│   └── server_test.ts             Unit tests
 ├── ui/
-│   └── index.mjs                   ← Synthwave dashboard (no build step)
-├── setup.sh                        ← Installs swamp CLI + configures skill paths
+│   ├── index.mjs                   Main app (dashboard + view toggle + settings)
+│   ├── ecosystem.mjs               Ecosystem pixel-art renderer
+│   └── icon.svg                    Sidebar icon (SC mark from swamp-club.com)
+├── setup.sh                        Install script (deno, swamp, skill wiring)
+├── LICENSE                         MIT
 └── README.md
 ```
 
 ## Design Decisions
 
 **No MCP server.** The agent runs swamp commands directly via `execute_bash`.
-The swamp CLI is the interface — wrapping it in an MCP layer adds indirection
-without value.
+The swamp CLI is the interface.
 
-**No skill duplication.** The upstream swamp skill (maintained by the swamp
-team, shipped with the CLI binary) provides all deep operational guidance.
-This app only wires KiroCrew to find and prefer it.
+**No skill duplication.** The upstream swamp skill ships with the swamp CLI
+binary and is maintained by the swamp team. This app installs it via
+`swamp repo init --tool kiro` and points KiroCrew's skill scanner at it via
+`skills.extra_paths`. Zero maintenance burden.
 
-**No build step for UI.** The dashboard is a single ESM module that uses
-React and the app-sdk from the host's import map. Edit `ui/index.mjs`
-directly and refresh.
+**Backend uses libswamp, not subprocess.** The Deno backend imports
+`@swamp-club/swamp-lib` from JSR and speaks the swamp serve WebSocket
+protocol natively. No shelling out to `swamp` from the backend.
+
+**Ecosystem is experimental.** The pixel-art world is fun to watch and
+reasonably informative, but it's not a production monitoring tool. File
+issues at [GitHub](https://github.com/webframp/kirocrew-swamp-automation/issues)
+for ideas.
 
 ## Theme
 
-The dashboard uses the swamp-club.com color palette:
+Colors from [swamp-club.com](https://swamp-club.com):
 
 | Role | Color |
 |------|-------|
-| Background | `#080808` |
-| Neon green (primary) | `#39ff14` |
-| Cyan (accent) | `#00ffff` |
-| Magenta (workflows) | `#ff00ff` |
-| Amber (data) | `#fbbf24` |
-| Orange (secondary) | `#fb923c` |
+| Background | `#000000` |
+| Primary (neon green) | `#39ff14` |
+| Cyan (workflows/runs) | `#22d3ee` |
+| Fuchsia (workflows) | `#d946ef` |
+| Pink (active flow) | `#ec4899` |
+| Yellow (data) | `#fde047` |
+| Orange (extensions) | `#fb923c` |
 
-Fonts: Chakra Petch (HUD), JetBrains Mono (code/data).
+Fonts: Orbitron (headings), Chakra Petch (HUD labels), JetBrains Mono (data).
 
 ## Requirements
 
 - KiroCrew 0.1.2+
 - Linux or macOS
-- `curl` or `wget` (for swamp install)
-- `python3` (for config.json manipulation in setup.sh)
+- Network access to a `swamp serve` instance (local or remote)
 
 ## Development
 
 ```bash
-# Enable dev mode for live UI reload
+# Enable dev mode (live UI reload)
 kirocrew app dev swamp-automation
 
-# Iterate on the dashboard
+# Edit UI — changes appear on hard refresh
 $EDITOR ui/index.mjs
-# Changes appear on refresh — no build needed
+$EDITOR ui/ecosystem.mjs
+
+# Backend changes require disable/enable cycle
+kirocrew app disable swamp-automation
+kirocrew app enable swamp-automation
+
+# Run backend tests
+cd backend && deno test
 ```
 
 ## License

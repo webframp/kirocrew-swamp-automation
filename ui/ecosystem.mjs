@@ -1,12 +1,15 @@
 // ══════════════════════════════════════════════════════════════════════════════
-// ECOSYSTEM VIEW v4.1
+// ECOSYSTEM VIEW v4.2
 // Playful topology with zoom/pan, inverse font scaling, interactive tooltips,
-// frog tooltips, font injection, model method execution.
+// frog tooltips, font injection, model method execution, sound palette.
 // ══════════════════════════════════════════════════════════════════════════════
 
 const React = window.__kirocrew_modules.react
 const { useAppApi } = window.__kirocrew_modules['@kirocrew/app-sdk']
+const { Volume2, VolumeX } = window.__kirocrew_modules['lucide-react']
 const { useState, useEffect, useRef, useCallback, createElement: h } = React
+
+import * as Sound from './sounds.mjs'
 
 const T = window.__swampTheme
 
@@ -469,18 +472,40 @@ function findHit(wx, wy, nodes, frogs) {
 
 // ── Interactive tooltip (React overlay) ──────────────────────────────────────
 
-function Tooltip({ hit, screenX, screenY, onRun, onClose }) {
+function Tooltip({ hit, screenX, screenY, onRun, onClose, api }) {
   if (!hit) return null
   const { type, entity } = hit
-  const [runState, setRunState] = useState(null) // null | {method, status:'running'|'done'|'error', message?}
+  const [runState, setRunState] = useState(null)
+  const [methods, setMethods] = useState(null) // null = loading, [] = none found
+  const [methodsError, setMethodsError] = useState(null)
+
+  // Fetch model methods when tooltip opens on a model
+  useEffect(() => {
+    if (type !== 'model') return
+    setMethods(null); setMethodsError(null)
+    api.get(`/apps/swamp-automation/api/model/describe?model=${encodeURIComponent(entity.name)}`)
+      .then(data => {
+        // model.get returns methods as an array or within the definition
+        const m = data.methods || data.definition?.methods || []
+        const methodNames = Array.isArray(m) ? m.map(x => typeof x === 'string' ? x : x.name || x) : Object.keys(m)
+        setMethods(methodNames.length > 0 ? methodNames : ['sync', 'lookup'])
+      })
+      .catch(err => {
+        setMethodsError(err.message || 'failed to load methods')
+        setMethods(['sync', 'lookup']) // fallback
+      })
+  }, [type, entity.name, api])
 
   const doRun = async (method) => {
     setRunState({ method, status: 'running' })
+    Sound.rumbleSound()
     try {
       await onRun(entity.name, method)
       setRunState({ method, status: 'done', message: `${method} completed` })
+      Sound.successSound()
     } catch (err) {
       setRunState({ method, status: 'error', message: err.message || String(err) })
+      Sound.errorSound()
     }
   }
 
@@ -496,7 +521,7 @@ function Tooltip({ hit, screenX, screenY, onRun, onClose }) {
     color: T.label,
     zIndex: 100,
     minWidth: '200px',
-    maxWidth: '280px',
+    maxWidth: '300px',
     pointerEvents: 'auto',
   }
 
@@ -504,16 +529,10 @@ function Tooltip({ hit, screenX, screenY, onRun, onClose }) {
   const row = { color: T.muted, fontSize: '10px', marginBottom: '3px' }
 
   const btnBase = {
-    padding: '4px 10px',
-    fontSize: '9px',
-    fontFamily: '"Chakra Petch", sans-serif',
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    cursor: 'pointer',
-    marginRight: '6px',
-    marginTop: '6px',
-    borderRadius: 0,
-    transition: 'all 0.15s',
+    padding: '4px 10px', fontSize: '9px',
+    fontFamily: '"Chakra Petch", sans-serif', textTransform: 'uppercase',
+    letterSpacing: '0.06em', cursor: 'pointer',
+    marginRight: '6px', marginTop: '6px', borderRadius: 0, transition: 'all 0.15s',
   }
   const btnIdle = { ...btnBase, background: 'rgba(57,255,20,0.1)', border: `1px solid ${T.green}50`, color: T.green }
   const btnRunning = { ...btnBase, background: 'rgba(34,211,238,0.15)', border: `1px solid ${T.cyan}`, color: T.cyan, cursor: 'wait' }
@@ -527,7 +546,6 @@ function Tooltip({ hit, screenX, screenY, onRun, onClose }) {
     if (runState.status === 'error') return btnError
     return btnIdle
   }
-
   const getButtonLabel = (method) => {
     if (!runState || runState.method !== method) return method
     if (runState.status === 'running') return `${method} ⟳`
@@ -543,27 +561,26 @@ function Tooltip({ hit, screenX, screenY, onRun, onClose }) {
       h('div', { style: row }, `Status: ${entity.status || 'idle'}`),
       entity.dataCount > 0 && h('div', { style: { ...row, color: T.yellow } }, `${entity.dataCount} data artifact${entity.dataCount > 1 ? 's' : ''}`),
       h('div', { style: { marginTop: '8px', borderTop: `1px solid rgba(57,255,20,0.2)`, paddingTop: '8px' } },
-        h('div', { style: { fontSize: '9px', color: T.dim, marginBottom: '4px', fontFamily: '"Chakra Petch", sans-serif', textTransform: 'uppercase', letterSpacing: '0.1em' } }, 'Run method'),
-        h('button', {
-          style: getButtonStyle('sync'),
-          disabled: runState?.status === 'running',
-          onClick: () => doRun('sync'),
-        }, getButtonLabel('sync')),
-        h('button', {
-          style: getButtonStyle('lookup'),
-          disabled: runState?.status === 'running',
-          onClick: () => doRun('lookup'),
-        }, getButtonLabel('lookup')),
+        h('div', { style: { fontSize: '9px', color: T.dim, marginBottom: '4px', fontFamily: '"Chakra Petch", sans-serif', textTransform: 'uppercase', letterSpacing: '0.1em' } }, 'Methods'),
+        methods === null
+          ? h('div', { style: { ...row, color: T.dim, fontStyle: 'italic' } }, 'loading...')
+          : h('div', { style: { display: 'flex', flexWrap: 'wrap' } },
+              methods.map(m => h('button', {
+                key: m,
+                style: getButtonStyle(m),
+                disabled: runState?.status === 'running',
+                onClick: () => doRun(m),
+              }, getButtonLabel(m)))
+            ),
+        methodsError && h('div', { style: { ...row, color: T.dim, fontSize: '8px', marginTop: '4px' } }, `(${methodsError})`),
       ),
-      // Inline result display
       runState && runState.status !== 'running' && h('div', {
         style: {
           marginTop: '8px', padding: '6px 8px',
           background: runState.status === 'error' ? 'rgba(239,68,68,0.08)' : 'rgba(57,255,20,0.06)',
           border: `1px solid ${runState.status === 'error' ? 'rgba(239,68,68,0.3)' : 'rgba(57,255,20,0.2)'}`,
           fontSize: '9px', color: runState.status === 'error' ? '#ef4444' : T.green,
-          fontFamily: '"JetBrains Mono", monospace',
-          wordBreak: 'break-word',
+          fontFamily: '"JetBrains Mono", monospace', wordBreak: 'break-word',
         }
       }, runState.message),
       h('div', { style: { ...row, marginTop: '8px', color: T.dim, fontStyle: 'italic', fontSize: '9px' } }, 'click elsewhere to dismiss'),
@@ -571,12 +588,38 @@ function Tooltip({ hit, screenX, screenY, onRun, onClose }) {
   }
 
   if (type === 'frog') {
+    const doRunWorkflow = async () => {
+      setRunState({ method: 'run', status: 'running' })
+      try {
+        await api.post('/apps/swamp-automation/api/workflow/run', { workflow: entity.name })
+        setRunState({ method: 'run', status: 'done', message: `Workflow ${entity.name} triggered` })
+      } catch (err) {
+        setRunState({ method: 'run', status: 'error', message: err.message || String(err) })
+      }
+    }
+
     return h('div', { style, onClick: (e) => e.stopPropagation() },
       h('div', { style: header }, (entity.name || '').split('/').pop()),
       h('div', { style: { ...row, color: T.fuchsia } }, 'Scheduled workflow'),
       entity.jobs && h('div', { style: row }, `${entity.jobs} job${entity.jobs > 1 ? 's' : ''}`),
       entity.lastStatus && h('div', { style: row }, `Last: ${entity.lastStatus}`),
       entity.lastRun && h('div', { style: row }, `Run: ${entity.lastRun}`),
+      h('div', { style: { marginTop: '8px', borderTop: `1px solid rgba(217,70,239,0.2)`, paddingTop: '8px' } },
+        h('button', {
+          style: getButtonStyle('run'),
+          disabled: runState?.status === 'running',
+          onClick: doRunWorkflow,
+        }, getButtonLabel('run')),
+      ),
+      runState && runState.status !== 'running' && h('div', {
+        style: {
+          marginTop: '8px', padding: '6px 8px',
+          background: runState.status === 'error' ? 'rgba(239,68,68,0.08)' : 'rgba(217,70,239,0.06)',
+          border: `1px solid ${runState.status === 'error' ? 'rgba(239,68,68,0.3)' : 'rgba(217,70,239,0.2)'}`,
+          fontSize: '9px', color: runState.status === 'error' ? '#ef4444' : T.fuchsia,
+          fontFamily: '"JetBrains Mono", monospace', wordBreak: 'break-word',
+        }
+      }, runState.message),
       h('div', { style: { ...row, marginTop: '6px', color: T.dim, fontStyle: 'italic', fontSize: '9px' } }, 'click elsewhere to dismiss'),
     )
   }
@@ -594,6 +637,7 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
   const mouseRef = useRef({ x: 0, y: 0, worldX: 0, worldY: 0 })
   const camRef = useRef({ x: WORLD_W / 2, y: WORLD_H / 2, zoom: 0.55 })
   const dragRef = useRef({ mode: 'none', lastX: 0, lastY: 0, entity: null, moved: false })
+  const [soundEnabled, setSoundEnabled] = useState(false)
 
   const [pinnedHit, setPinnedHit] = useState(null)
   const [pinnedPos, setPinnedPos] = useState({ x: 0, y: 0 })
@@ -632,6 +676,14 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
       const { width, height } = canvas
       const cam = camRef.current
       ctx.clearRect(0, 0, width, height)
+
+      // Sound scheduling (low frequency — not every frame)
+      if (tick % 180 === 0) { // ~every 3 seconds at 60fps
+        Sound.dripSound()
+      }
+      if (tick % 300 === 0 && frogs.length > 0) { // ~every 5 seconds
+        Sound.croakSound()
+      }
 
       ctx.save()
       ctx.translate(width / 2, height / 2)
@@ -774,7 +826,29 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
         screenY: pinnedPos.y,
         onRun: handleRun,
         onClose: () => setPinnedHit(null),
+        api,
       }),
+    ),
+    // Sound toggle button (bottom-right)
+    h('button', {
+      onClick: () => {
+        Sound.init()
+        const next = !soundEnabled
+        setSoundEnabled(next)
+        Sound.setMuted(!next)
+        if (next) Sound.startAmbient()
+        else Sound.stopAmbient()
+      },
+      style: {
+        position: 'absolute', bottom: '12px', right: '12px',
+        background: 'rgba(0,0,0,0.8)', border: `1px solid ${soundEnabled ? T.green + '50' : T.border}`,
+        color: soundEnabled ? T.green : T.dim,
+        padding: '6px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px',
+        fontSize: '9px', fontFamily: '"Chakra Petch", sans-serif', textTransform: 'uppercase', letterSpacing: '0.08em',
+      },
+    },
+      h(soundEnabled ? Volume2 : VolumeX, { size: 12 }),
+      soundEnabled ? 'on' : 'muted',
     ),
   )
 }
