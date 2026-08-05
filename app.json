@@ -27,7 +27,7 @@
       {
         "route": "/swamp-automation",
         "label": "Swamp",
-        "icon": "Waves"
+        "iconUrl": "icon.svg"
       }
     ]
   },
