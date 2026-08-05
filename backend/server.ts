@@ -5,36 +5,62 @@
  * @swamp-club/swamp-lib protocol) and exposes REST endpoints the dashboard
  * UI fetches from.
  *
- * Env vars:
- *   SWAMP_SERVE_URL  — ws:// URL to the swamp serve instance
- *   SWAMP_SERVER_TOKEN — token in name.secret format for auth
- *   PORT — HTTP port to listen on (default: auto-assigned)
+ * Configuration precedence (highest to lowest):
+ *   1. App config: ~/.kiro/crew/apps/swamp-automation/data/config.json
+ *   2. Env vars: SWAMP_SERVE_URL, SWAMP_SERVER_TOKEN
+ *   3. Swamp credential store: ~/.config/swamp/servers.json
+ *   4. Defaults: ws://127.0.0.1:9090 (local serve or SSH tunnel)
  */
 
 import { SwampQueryClient } from "./swamp_client.ts";
 
 // ── Config ───────────────────────────────────────────────────────────────────
 
-const SERVE_URL = Deno.env.get("SWAMP_SERVE_URL") ?? "ws://127.0.0.1:9090";
-const SERVER_TOKEN = Deno.env.get("SWAMP_SERVER_TOKEN") ?? "";
+const DEFAULT_SERVE_URL = "ws://127.0.0.1:9090";
 const PORT = parseInt(Deno.env.get("PORT") ?? "0", 10);
+const HOME = Deno.env.get("HOME") ?? "/home/exedev";
+const APP_CONFIG_PATH = `${HOME}/.kiro/crew/apps/swamp-automation/data/config.json`;
 
-// Resolve token: if not in env, try reading from stored credentials
-async function resolveToken(): Promise<string> {
-  if (SERVER_TOKEN) return SERVER_TOKEN;
+interface AppConfig {
+  serveUrl?: string;
+  serverToken?: string;
+}
 
-  // Try reading from swamp's credential store
-  const home = Deno.env.get("HOME") ?? "/home/exedev";
-  const credPath = `${home}/.config/swamp/servers.json`;
+async function loadAppConfig(): Promise<AppConfig> {
+  try {
+    const raw = await Deno.readTextFile(APP_CONFIG_PATH);
+    return JSON.parse(raw) as AppConfig;
+  } catch {
+    return {};
+  }
+}
+
+function resolveServeUrl(appConfig: AppConfig): string {
+  // 1. App config
+  if (appConfig.serveUrl) return appConfig.serveUrl;
+  // 2. Env var
+  const envUrl = Deno.env.get("SWAMP_SERVE_URL");
+  if (envUrl) return envUrl;
+  // 3. Default
+  return DEFAULT_SERVE_URL;
+}
+
+async function resolveToken(appConfig: AppConfig, serveUrl: string): Promise<string> {
+  // 1. App config
+  if (appConfig.serverToken) return appConfig.serverToken;
+  // 2. Env var
+  const envToken = Deno.env.get("SWAMP_SERVER_TOKEN");
+  if (envToken) return envToken;
+  // 3. Swamp credential store
+  const credPath = `${HOME}/.config/swamp/servers.json`;
   try {
     const raw = await Deno.readTextFile(credPath);
     const creds = JSON.parse(raw);
-    // Credentials are keyed by http URL
-    const httpUrl = SERVE_URL.replace("ws://", "http://").replace("wss://", "https://");
+    const httpUrl = serveUrl.replace("ws://", "http://").replace("wss://", "https://");
     const entry = creds[httpUrl] ?? creds[httpUrl.replace(/\/$/, "")];
     if (entry?.token) return entry.token;
   } catch {
-    // No credential file or unreadable — proceed without token
+    // No credential file
   }
   return "";
 }
@@ -42,13 +68,24 @@ async function resolveToken(): Promise<string> {
 // ── Client ───────────────────────────────────────────────────────────────────
 
 let client: SwampQueryClient | null = null;
+let currentServeUrl = "";
 
 async function getClient(): Promise<SwampQueryClient> {
+  const appConfig = await loadAppConfig();
+  const serveUrl = resolveServeUrl(appConfig);
+
+  // Reconnect if URL changed
+  if (client && currentServeUrl !== serveUrl) {
+    client.close();
+    client = null;
+  }
+
   if (client?.connected) return client;
 
-  const token = await resolveToken();
+  const token = await resolveToken(appConfig, serveUrl);
+  currentServeUrl = serveUrl;
   client = new SwampQueryClient({
-    url: SERVE_URL,
+    url: serveUrl,
     token: token || undefined,
   });
   await client.connect();
@@ -200,7 +237,18 @@ async function handleModelRun(req: Request): Promise<Response> {
 }
 
 function handleHealth(): Response {
-  return json({ ok: true, serveUrl: SERVE_URL, connected: client?.connected ?? false });
+  return json({ ok: true, serveUrl: currentServeUrl || DEFAULT_SERVE_URL, connected: client?.connected ?? false });
+}
+
+async function handleGetConfig(): Promise<Response> {
+  const appConfig = await loadAppConfig();
+  const serveUrl = resolveServeUrl(appConfig);
+  return json({
+    serveUrl,
+    hasToken: !!(appConfig.serverToken || Deno.env.get("SWAMP_SERVER_TOKEN")),
+    source: appConfig.serveUrl ? 'app-config' : Deno.env.get("SWAMP_SERVE_URL") ? 'env' : 'default',
+    connected: client?.connected ?? false,
+  });
 }
 
 // ── Server ───────────────────────────────────────────────────────────────────
@@ -233,6 +281,8 @@ async function handler(req: Request): Promise<Response> {
     switch (route) {
       case "/health":
         return handleHealth();
+      case "/config":
+        return await handleGetConfig();
       case "/status":
         return await handleStatus();
       case "/models":

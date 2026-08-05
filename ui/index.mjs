@@ -4,7 +4,7 @@
 const React = window.__kirocrew_modules.react
 const { useAppApi } = window.__kirocrew_modules['@kirocrew/app-sdk']
 const { Activity, Database, GitBranch, Server, RefreshCw, Play,
-  CheckCircle, XCircle, Clock, Zap } = window.__kirocrew_modules['lucide-react']
+  CheckCircle, XCircle, Clock, Zap, Settings } = window.__kirocrew_modules['lucide-react']
 
 const { useState, useEffect, useCallback, createElement: h } = React
 
@@ -138,6 +138,65 @@ function DashboardView({ models, workflows, data, runs, extensions, serve }) {
 }
 
 
+// ── Settings panel ───────────────────────────────────────────────────────────
+
+function SettingsPanel({ api, visible, onClose }) {
+  const [config, setConfig] = useState({ serveUrl: '', serverToken: '', source: '', connected: false, hasToken: false })
+  const [form, setForm] = useState({ serveUrl: '', serverToken: '' })
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState(null)
+
+  useEffect(() => {
+    if (!visible) return
+    api.get('/apps/swamp-automation/api/config').then(c => {
+      setConfig(c)
+      api.get('/api/apps/swamp-automation/config').then(appCfg => {
+        setForm({ serveUrl: appCfg.serveUrl || '', serverToken: appCfg.serverToken || '' })
+      }).catch(() => {})
+    }).catch(() => {})
+  }, [visible, api])
+
+  const handleSave = async () => {
+    setSaving(true); setMessage(null)
+    try {
+      await api.put('/api/apps/swamp-automation/config', {
+        serveUrl: form.serveUrl || undefined,
+        serverToken: form.serverToken || undefined,
+      })
+      setMessage({ type: 'ok', text: 'Saved. Backend will reconnect on next request.' })
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message || 'Failed to save' })
+    }
+    setSaving(false)
+  }
+
+  if (!visible) return null
+
+  const panelStyle = { background: T.cardBg, border: `1px solid ${T.border}`, padding: '1rem', marginBottom: '1.25rem' }
+  const labelStyle = { fontFamily: T.fontHud, fontSize: '0.6rem', color: T.muted, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: '0.3rem' }
+  const inputStyle = { width: '100%', background: 'rgba(0,0,0,0.6)', border: `1px solid ${T.border}`, color: T.label, padding: '0.4rem 0.6rem', fontSize: '0.75rem', fontFamily: T.fontMono, marginBottom: '0.75rem', outline: 'none', borderRadius: 0 }
+  const btnStyle = { background: 'rgba(57,255,20,0.1)', border: `1px solid ${T.green}50`, color: T.green, padding: '0.4rem 0.75rem', fontSize: '0.6rem', fontFamily: T.fontHud, textTransform: 'uppercase', letterSpacing: '0.08em', cursor: 'pointer', marginRight: '0.5rem', borderRadius: 0 }
+
+  return h('div', { style: panelStyle },
+    h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' } },
+      h('div', { style: { fontFamily: T.fontHud, fontSize: '0.65rem', color: T.cyan, textTransform: 'uppercase', letterSpacing: '0.12em' } }, 'Connection Settings'),
+      h('button', { style: { ...btnStyle, color: T.muted, borderColor: 'rgba(156,163,175,0.3)' }, onClick: onClose }, 'close'),
+    ),
+    h('div', { style: { fontSize: '0.7rem', color: T.dim, fontFamily: T.fontMono, marginBottom: '0.75rem' } },
+      `Active: ${config.serveUrl || 'not connected'} (source: ${config.source || '—'}, ${config.connected ? 'connected' : 'disconnected'})`),
+    h('div', { style: labelStyle }, 'Serve URL'),
+    h('input', { style: inputStyle, value: form.serveUrl, placeholder: 'ws://127.0.0.1:9090 (default — local serve or SSH tunnel)', onChange: (e) => setForm(f => ({ ...f, serveUrl: e.target.value })) }),
+    h('div', { style: labelStyle }, 'Server Token (name.secret)'),
+    h('input', { style: inputStyle, value: form.serverToken, type: 'password', placeholder: 'auto-resolved from ~/.config/swamp/servers.json', onChange: (e) => setForm(f => ({ ...f, serverToken: e.target.value })) }),
+    h('div', { style: { fontSize: '0.6rem', color: T.dim, fontFamily: T.fontMono, marginBottom: '0.75rem' } }, 'Leave blank to use defaults. Token auto-resolves from swamp credential store if present.'),
+    h('div', { style: { display: 'flex', alignItems: 'center' } },
+      h('button', { style: btnStyle, onClick: handleSave, disabled: saving }, saving ? 'saving...' : 'save'),
+      h('button', { style: { ...btnStyle, color: T.muted, borderColor: 'rgba(156,163,175,0.3)' }, onClick: () => { setForm({ serveUrl: '', serverToken: '' }); setMessage(null) } }, 'reset to defaults'),
+      message && h('span', { style: { fontSize: '0.6rem', fontFamily: T.fontMono, color: message.type === 'ok' ? T.green : '#ef4444', marginLeft: '0.75rem' } }, message.text),
+    ),
+  )
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 // ECOSYSTEM VIEW (imported from ecosystem.mjs)
 // ══════════════════════════════════════════════════════════════════════════════
@@ -196,6 +255,7 @@ function SwampApp() {
   const swampData = useSwampData(api)
   const { loading, lastRefresh, refresh } = swampData
   const [view, setView] = useState('dashboard')
+  const [showSettings, setShowSettings] = useState(false)
 
   return h('div', { style: appStyles.root },
     h('div', { style: appStyles.scanlines }),
@@ -212,9 +272,14 @@ function SwampApp() {
           ),
           h('button', { style: appStyles.refreshBtn, onClick: refresh },
             h(RefreshCw, { size: 10 }), lastRefresh ? timeAgo(lastRefresh.toISOString()) : '—'),
+          h('button', { style: { ...appStyles.refreshBtn, color: showSettings ? T.cyan : T.muted, borderColor: showSettings ? T.cyan + '80' : T.border }, onClick: () => setShowSettings(s => !s) },
+            h(Settings, { size: 10 })),
         ),
       ),
       h('hr', { style: appStyles.divider }),
+
+      // Settings panel (collapsible)
+      h(SettingsPanel, { api, visible: showSettings, onClose: () => setShowSettings(false) }),
       view === 'dashboard'
         ? h(DashboardView, swampData)
         : h('div', null,
