@@ -414,17 +414,16 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
   const frameRef = useRef(null)
   const mouseRef = useRef({ x: 0, y: 0, worldX: 0, worldY: 0 })
   const camRef = useRef({ x: WORLD_W / 2, y: WORLD_H / 2, zoom: 0.55 })
-  const dragRef = useRef({ dragging: false, lastX: 0, lastY: 0 })
+  const dragRef = useRef({ mode: 'none', lastX: 0, lastY: 0, entity: null, moved: false })
 
   const [pinnedHit, setPinnedHit] = useState(null)
   const [pinnedPos, setPinnedPos] = useState({ x: 0, y: 0 })
   const [runResult, setRunResult] = useState(null)
   const api = useAppApi()
 
-  // Inject fonts on mount
   useEffect(() => { injectFonts() }, [])
 
-  // Layout
+  // Mutable layout (nodes can be dragged)
   const layoutRef = useRef(null)
   const layoutKey = `${models.length}-${workflows.length}-${data.length}`
   if (!layoutRef.current || layoutRef.current._key !== layoutKey) {
@@ -462,11 +461,8 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
       ctx.translate(-cam.x, -cam.y)
 
       drawWater(ctx, tick)
-
-      // Vines
       edges.forEach(e => drawVine(ctx, e, tick, cam.zoom))
 
-      // Turtles (very slow)
       runs.slice(0, 6).forEach((r, i) => {
         if (!edges.length) return
         const edge = edges[i % edges.length]
@@ -474,16 +470,11 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
         drawTurtle(ctx, edge, progress, r, tick)
       })
 
-      // Gators
-      const hovered = pinnedHit ? null : findHit(mouseRef.current.worldX, mouseRef.current.worldY, nodes, frogs)
-      nodes.forEach(n => drawGator(ctx, n, tick, hovered?.entity === n, cam.zoom))
-
-      // Frogs
-      frogs.forEach((f, i) => drawFrog(ctx, f, tick, i, hovered?.entity === f, cam.zoom))
+      const hoverHit = pinnedHit ? null : findHit(mouseRef.current.worldX, mouseRef.current.worldY, nodes, frogs)
+      nodes.forEach(n => drawGator(ctx, n, tick, hoverHit?.entity === n || dragRef.current.entity === n, cam.zoom))
+      frogs.forEach((f, i) => drawFrog(ctx, f, tick, i, hoverHit?.entity === f, cam.zoom))
 
       ctx.restore()
-
-      // Screen-space UI
       drawLegend(ctx, cam.zoom, width)
 
       frameRef.current = requestAnimationFrame(draw)
@@ -492,7 +483,7 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
     return () => { cancelAnimationFrame(frameRef.current); window.removeEventListener('resize', resize) }
   }, [models, workflows, data, runs, serve, nodes, edges, frogs, pinnedHit])
 
-  // ── Interaction handlers ───────────────────────────────────────────────
+  // ── Coordinate conversion ──────────────────────────────────────────────
 
   const screenToWorld = useCallback((sx, sy) => {
     const canvas = canvasRef.current
@@ -505,6 +496,8 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
     return { x: (sx * dpr - w / 2) / scaleX + cam.x, y: (sy * dpr - h / 2) / scaleY + cam.y }
   }, [])
 
+  // ── Mouse handlers ─────────────────────────────────────────────────────
+
   const handleMouseMove = useCallback((e) => {
     const canvas = canvasRef.current; if (!canvas) return
     const rect = canvas.getBoundingClientRect()
@@ -512,11 +505,25 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
     const world = screenToWorld(sx, sy)
     mouseRef.current = { x: sx, y: sy, worldX: world.x, worldY: world.y }
 
-    if (dragRef.current.dragging) {
+    const drag = dragRef.current
+    if (drag.mode === 'entity' && drag.entity) {
+      // Move the gator
       const cam = camRef.current
-      cam.x -= (e.clientX - dragRef.current.lastX) / (cam.zoom * 1.5)
-      cam.y -= (e.clientY - dragRef.current.lastY) / (cam.zoom * 1.5)
-      dragRef.current.lastX = e.clientX; dragRef.current.lastY = e.clientY
+      const dpr = window.devicePixelRatio || 1
+      const w = canvas.width, h = canvas.height
+      const scaleX = cam.zoom * (w / 800)
+      const dx = (e.clientX - drag.lastX) * dpr / scaleX
+      const dy = (e.clientY - drag.lastY) * dpr / (cam.zoom * (h / 600))
+      drag.entity.x += dx
+      drag.entity.y += dy
+      drag.lastX = e.clientX; drag.lastY = e.clientY
+      drag.moved = true
+    } else if (drag.mode === 'pan') {
+      const cam = camRef.current
+      cam.x -= (e.clientX - drag.lastX) / (cam.zoom * 1.5)
+      cam.y -= (e.clientY - drag.lastY) / (cam.zoom * 1.5)
+      drag.lastX = e.clientX; drag.lastY = e.clientY
+      drag.moved = true
     }
   }, [screenToWorld])
 
@@ -526,21 +533,37 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
   }, [])
 
   const handleMouseDown = useCallback((e) => {
-    dragRef.current = { dragging: true, lastX: e.clientX, lastY: e.clientY }
-  }, [])
-
-  const handleMouseUp = useCallback(() => { dragRef.current.dragging = false }, [])
-
-  const handleClick = useCallback((e) => {
     const rect = canvasRef.current?.getBoundingClientRect(); if (!rect) return
     const sx = e.clientX - rect.left, sy = e.clientY - rect.top
     const world = screenToWorld(sx, sy)
+
+    // Check if clicking on a gator (entity drag)
     const hit = findHit(world.x, world.y, nodes, frogs)
-    if (hit) {
-      setPinnedHit(hit); setPinnedPos({ x: sx, y: sy }); setRunResult(null)
+    if (hit && hit.type === 'model') {
+      dragRef.current = { mode: 'entity', lastX: e.clientX, lastY: e.clientY, entity: hit.entity, moved: false }
     } else {
-      setPinnedHit(null)
+      dragRef.current = { mode: 'pan', lastX: e.clientX, lastY: e.clientY, entity: null, moved: false }
     }
+  }, [nodes, frogs, screenToWorld])
+
+  const handleMouseUp = useCallback((e) => {
+    const drag = dragRef.current
+    const wasDrag = drag.moved
+
+    // If it was a click (not a drag), handle tooltip
+    if (!wasDrag) {
+      const rect = canvasRef.current?.getBoundingClientRect(); if (!rect) return
+      const sx = e.clientX - rect.left, sy = e.clientY - rect.top
+      const world = screenToWorld(sx, sy)
+      const hit = findHit(world.x, world.y, nodes, frogs)
+      if (hit) {
+        setPinnedHit(hit); setPinnedPos({ x: sx, y: sy }); setRunResult(null)
+      } else {
+        setPinnedHit(null)
+      }
+    }
+
+    dragRef.current = { mode: 'none', lastX: 0, lastY: 0, entity: null, moved: false }
   }, [nodes, frogs, screenToWorld])
 
   const handleRun = useCallback(async (model, method) => {
@@ -553,6 +576,9 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
     }
   }, [api])
 
+  const cursorStyle = dragRef.current.mode === 'entity' ? 'move'
+    : dragRef.current.mode === 'pan' ? 'grabbing' : 'grab'
+
   return h('div', { style: { position: 'relative', width: '100%', height: 'calc(100vh - 160px)', minHeight: '500px' } },
     h('canvas', {
       ref: canvasRef,
@@ -560,18 +586,23 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
       onWheel: handleWheel,
       onMouseDown: handleMouseDown,
       onMouseUp: handleMouseUp,
-      onMouseLeave: handleMouseUp,
-      onClick: handleClick,
-      style: { width: '100%', height: '100%', cursor: dragRef.current?.dragging ? 'grabbing' : 'grab', display: 'block' }
+      onMouseLeave: () => { dragRef.current = { mode: 'none', lastX: 0, lastY: 0, entity: null, moved: false } },
+      style: { width: '100%', height: '100%', cursor: cursorStyle, display: 'block' }
     }),
-    // Pinned tooltip overlay
-    pinnedHit && h(Tooltip, {
-      hit: pinnedHit,
-      screenX: pinnedPos.x,
-      screenY: pinnedPos.y,
-      onRun: handleRun,
-      onClose: () => setPinnedHit(null),
-    }),
+    // Pinned tooltip overlay — stopPropagation on mousedown prevents canvas from stealing
+    pinnedHit && h('div', {
+      onMouseDown: (e) => e.stopPropagation(),
+      onClick: (e) => e.stopPropagation(),
+      style: { position: 'absolute', inset: 0, pointerEvents: 'none' },
+    },
+      h(Tooltip, {
+        hit: pinnedHit,
+        screenX: pinnedPos.x,
+        screenY: pinnedPos.y,
+        onRun: handleRun,
+        onClose: () => setPinnedHit(null),
+      }),
+    ),
     // Run result toast
     runResult && h('div', {
       style: {
