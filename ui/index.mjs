@@ -379,7 +379,7 @@ function useSwampData(api) {
       // For now, call the status endpoint which aggregates swamp state
       let result
       try {
-        const res = await api.get('/api/apps/swamp-automation/status')
+        const res = await api.get('/apps/swamp-automation/api/status')
         result = res
       } catch {
         // No backend — fall back to empty state (agent will populate via chat)
