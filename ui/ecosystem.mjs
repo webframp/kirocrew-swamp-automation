@@ -345,10 +345,21 @@ function findHit(wx, wy, nodes, frogs) {
 function Tooltip({ hit, screenX, screenY, onRun, onClose }) {
   if (!hit) return null
   const { type, entity } = hit
+  const [runState, setRunState] = useState(null) // null | {method, status:'running'|'done'|'error', message?}
+
+  const doRun = async (method) => {
+    setRunState({ method, status: 'running' })
+    try {
+      await onRun(entity.name, method)
+      setRunState({ method, status: 'done', message: `${method} completed` })
+    } catch (err) {
+      setRunState({ method, status: 'error', message: err.message || String(err) })
+    }
+  }
 
   const style = {
     position: 'absolute',
-    left: `${Math.min(screenX + 12, window.innerWidth - 280)}px`,
+    left: `${Math.min(screenX + 12, window.innerWidth - 300)}px`,
     top: `${Math.max(screenY - 10, 10)}px`,
     background: 'rgba(0,0,0,0.94)',
     border: `1px solid ${T.green}`,
@@ -357,25 +368,45 @@ function Tooltip({ hit, screenX, screenY, onRun, onClose }) {
     fontSize: '11px',
     color: T.label,
     zIndex: 100,
-    minWidth: '180px',
-    maxWidth: '260px',
+    minWidth: '200px',
+    maxWidth: '280px',
     pointerEvents: 'auto',
   }
 
-  const header = { color: T.green, fontSize: '12px', fontWeight: 600, marginBottom: '4px' }
-  const row = { color: T.muted, fontSize: '10px', marginBottom: '2px' }
-  const btnStyle = {
-    background: 'rgba(57,255,20,0.1)',
-    border: `1px solid ${T.green}50`,
-    color: T.green,
-    padding: '3px 8px',
+  const header = { color: T.green, fontSize: '12px', fontWeight: 600, marginBottom: '6px' }
+  const row = { color: T.muted, fontSize: '10px', marginBottom: '3px' }
+
+  const btnBase = {
+    padding: '4px 10px',
     fontSize: '9px',
     fontFamily: '"Chakra Petch", sans-serif',
     textTransform: 'uppercase',
     letterSpacing: '0.06em',
     cursor: 'pointer',
+    marginRight: '6px',
     marginTop: '6px',
-    marginRight: '4px',
+    borderRadius: 0,
+    transition: 'all 0.15s',
+  }
+  const btnIdle = { ...btnBase, background: 'rgba(57,255,20,0.1)', border: `1px solid ${T.green}50`, color: T.green }
+  const btnRunning = { ...btnBase, background: 'rgba(34,211,238,0.15)', border: `1px solid ${T.cyan}`, color: T.cyan, cursor: 'wait' }
+  const btnDone = { ...btnBase, background: 'rgba(57,255,20,0.2)', border: `1px solid ${T.green}`, color: T.green }
+  const btnError = { ...btnBase, background: 'rgba(239,68,68,0.15)', border: '1px solid #ef4444', color: '#ef4444' }
+
+  const getButtonStyle = (method) => {
+    if (!runState || runState.method !== method) return btnIdle
+    if (runState.status === 'running') return btnRunning
+    if (runState.status === 'done') return btnDone
+    if (runState.status === 'error') return btnError
+    return btnIdle
+  }
+
+  const getButtonLabel = (method) => {
+    if (!runState || runState.method !== method) return method
+    if (runState.status === 'running') return `${method} ⟳`
+    if (runState.status === 'done') return `✓ ${method}`
+    if (runState.status === 'error') return `✗ ${method}`
+    return method
   }
 
   if (type === 'model') {
@@ -384,11 +415,31 @@ function Tooltip({ hit, screenX, screenY, onRun, onClose }) {
       h('div', { style: { ...row, color: T.cyan } }, entity.type || 'unknown type'),
       h('div', { style: row }, `Status: ${entity.status || 'idle'}`),
       entity.dataCount > 0 && h('div', { style: { ...row, color: T.yellow } }, `${entity.dataCount} data artifact${entity.dataCount > 1 ? 's' : ''}`),
-      h('div', { style: { marginTop: '8px', borderTop: `1px solid ${T.border}`, paddingTop: '6px' } },
-        h('button', { style: btnStyle, onClick: () => onRun(entity.name, 'sync') }, 'sync'),
-        h('button', { style: btnStyle, onClick: () => onRun(entity.name, 'lookup') }, 'lookup'),
+      h('div', { style: { marginTop: '8px', borderTop: `1px solid rgba(57,255,20,0.2)`, paddingTop: '8px' } },
+        h('div', { style: { fontSize: '9px', color: T.dim, marginBottom: '4px', fontFamily: '"Chakra Petch", sans-serif', textTransform: 'uppercase', letterSpacing: '0.1em' } }, 'Run method'),
+        h('button', {
+          style: getButtonStyle('sync'),
+          disabled: runState?.status === 'running',
+          onClick: () => doRun('sync'),
+        }, getButtonLabel('sync')),
+        h('button', {
+          style: getButtonStyle('lookup'),
+          disabled: runState?.status === 'running',
+          onClick: () => doRun('lookup'),
+        }, getButtonLabel('lookup')),
       ),
-      h('div', { style: { ...row, marginTop: '6px', color: T.dim, fontStyle: 'italic' } }, 'click elsewhere to dismiss'),
+      // Inline result display
+      runState && runState.status !== 'running' && h('div', {
+        style: {
+          marginTop: '8px', padding: '6px 8px',
+          background: runState.status === 'error' ? 'rgba(239,68,68,0.08)' : 'rgba(57,255,20,0.06)',
+          border: `1px solid ${runState.status === 'error' ? 'rgba(239,68,68,0.3)' : 'rgba(57,255,20,0.2)'}`,
+          fontSize: '9px', color: runState.status === 'error' ? '#ef4444' : T.green,
+          fontFamily: '"JetBrains Mono", monospace',
+          wordBreak: 'break-word',
+        }
+      }, runState.message),
+      h('div', { style: { ...row, marginTop: '8px', color: T.dim, fontStyle: 'italic', fontSize: '9px' } }, 'click elsewhere to dismiss'),
     )
   }
 
@@ -399,6 +450,7 @@ function Tooltip({ hit, screenX, screenY, onRun, onClose }) {
       entity.jobs && h('div', { style: row }, `${entity.jobs} job${entity.jobs > 1 ? 's' : ''}`),
       entity.lastStatus && h('div', { style: row }, `Last: ${entity.lastStatus}`),
       entity.lastRun && h('div', { style: row }, `Run: ${entity.lastRun}`),
+      h('div', { style: { ...row, marginTop: '6px', color: T.dim, fontStyle: 'italic', fontSize: '9px' } }, 'click elsewhere to dismiss'),
     )
   }
 
@@ -418,7 +470,6 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
 
   const [pinnedHit, setPinnedHit] = useState(null)
   const [pinnedPos, setPinnedPos] = useState({ x: 0, y: 0 })
-  const [runResult, setRunResult] = useState(null)
   const api = useAppApi()
 
   useEffect(() => { injectFonts() }, [])
@@ -557,7 +608,7 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
       const world = screenToWorld(sx, sy)
       const hit = findHit(world.x, world.y, nodes, frogs)
       if (hit) {
-        setPinnedHit(hit); setPinnedPos({ x: sx, y: sy }); setRunResult(null)
+        setPinnedHit(hit); setPinnedPos({ x: sx, y: sy })
       } else {
         setPinnedHit(null)
       }
@@ -567,13 +618,8 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
   }, [nodes, frogs, screenToWorld])
 
   const handleRun = useCallback(async (model, method) => {
-    setRunResult({ status: 'running', model, method })
-    try {
-      const res = await api.post('/apps/swamp-automation/api/model/run', { model, method })
-      setRunResult({ status: 'done', model, method, result: res })
-    } catch (err) {
-      setRunResult({ status: 'error', model, method, error: err.message || String(err) })
-    }
+    const res = await api.post('/apps/swamp-automation/api/model/run', { model, method })
+    return res
   }, [api])
 
   const cursorStyle = dragRef.current.mode === 'entity' ? 'move'
@@ -602,19 +648,6 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
         onRun: handleRun,
         onClose: () => setPinnedHit(null),
       }),
-    ),
-    // Run result toast
-    runResult && h('div', {
-      style: {
-        position: 'absolute', bottom: '12px', right: '12px',
-        background: 'rgba(0,0,0,0.92)', border: `1px solid ${runResult.status === 'error' ? '#ef4444' : T.green}`,
-        padding: '8px 12px', fontFamily: '"JetBrains Mono", monospace', fontSize: '10px',
-        color: runResult.status === 'error' ? '#ef4444' : T.green, maxWidth: '300px',
-      }
-    },
-      runResult.status === 'running' ? `Running ${runResult.model}.${runResult.method}...` :
-      runResult.status === 'error' ? `Error: ${runResult.error}` :
-      `✓ ${runResult.model}.${runResult.method} complete`
     ),
   )
 }
