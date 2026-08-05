@@ -29,23 +29,28 @@ function injectFonts() {
 
 // ── Layout ───────────────────────────────────────────────────────────────────
 
-// Repulsion pass: nudge overlapping entities apart
-function resolveOverlaps(entities, minDist) {
-  for (let iter = 0; iter < 12; iter++) {
+// Repulsion pass: nudge overlapping entities apart (axis-aware for text)
+function resolveOverlaps(entities, minDistX, minDistY) {
+  for (let iter = 0; iter < 20; iter++) {
     let moved = false
     for (let i = 0; i < entities.length; i++) {
       for (let j = i + 1; j < entities.length; j++) {
         const a = entities[i], b = entities[j]
         const dx = b.x - a.x, dy = b.y - a.y
-        const dist = Math.sqrt(dx * dx + dy * dy)
-        if (dist < minDist && dist > 0) {
-          const overlap = (minDist - dist) / 2
-          const nx = dx / dist, ny = dy / dist
-          a.x -= nx * overlap; a.y -= ny * overlap
-          b.x += nx * overlap; b.y += ny * overlap
+        const overlapX = minDistX - Math.abs(dx)
+        const overlapY = minDistY - Math.abs(dy)
+        if (overlapX > 0 && overlapY > 0) {
+          // Push apart along the axis with less overlap
+          if (overlapX < overlapY) {
+            const push = overlapX / 2 + 1
+            const sign = dx >= 0 ? 1 : -1
+            a.x -= sign * push; b.x += sign * push
+          } else {
+            const push = overlapY / 2 + 1
+            const sign = dy >= 0 ? 1 : -1
+            a.y -= sign * push; b.y += sign * push
+          }
           moved = true
-        } else if (dist === 0) {
-          a.x -= 5; b.x += 5; moved = true
         }
       }
     }
@@ -71,8 +76,8 @@ function computeLayout(models, workflows, data) {
     }
   })
 
-  // Resolve gator-gator overlaps (90px clearance for labels)
-  resolveOverlaps(nodes, 90)
+  // Resolve gator-gator overlaps (100px horizontal, 65px vertical for labels)
+  resolveOverlaps(nodes, 110, 70)
 
   // Frogs in outer ring, offset from gator angles
   const frogRadius = radius + 130
@@ -86,20 +91,23 @@ function computeLayout(models, workflows, data) {
     }
   })
 
-  // Resolve frog-frog overlaps (50px)
-  resolveOverlaps(frogs, 50)
+  // Resolve frog-frog overlaps (70px horizontal, 50px vertical)
+  resolveOverlaps(frogs, 70, 50)
 
-  // Resolve frog-gator overlaps (80px)
-  for (let iter = 0; iter < 8; iter++) {
+  // Resolve frog-gator overlaps (axis-aware: 100px horizontal, 70px vertical)
+  for (let iter = 0; iter < 10; iter++) {
     let moved = false
     for (const frog of frogs) {
       for (const node of nodes) {
         const dx = frog.x - node.x, dy = frog.y - node.y
-        const dist = Math.sqrt(dx * dx + dy * dy)
-        if (dist < 80 && dist > 0) {
-          const push = 80 - dist
-          frog.x += (dx / dist) * push
-          frog.y += (dy / dist) * push
+        const overlapX = 100 - Math.abs(dx)
+        const overlapY = 70 - Math.abs(dy)
+        if (overlapX > 0 && overlapY > 0) {
+          if (overlapX < overlapY) {
+            frog.x += (dx >= 0 ? 1 : -1) * (overlapX + 2)
+          } else {
+            frog.y += (dy >= 0 ? 1 : -1) * (overlapY + 2)
+          }
           moved = true
         }
       }
