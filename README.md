@@ -5,6 +5,9 @@ Agents prefer swamp for all automation, a Deno backend connects to swamp serve
 over WebSocket, and a synthwave-themed dashboard visualizes your models,
 workflows, data, and serve status in real time.
 
+For screenshots, detailed API docs, and standalone usage (no KiroCrew required),
+see [swamp-automation](https://github.com/webframp/swamp-automation).
+
 ## What It Does
 
 - **Swamp agent** with shell access that works through the swamp CLI using
