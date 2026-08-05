@@ -114,24 +114,26 @@ async function handleStatus(): Promise<Response> {
       }))
     : [];
 
-  const extensionsList = Array.isArray(extensionsData?.results)
+  const extensionsList = Array.isArray(extensionsData?.extensions)
+    ? (extensionsData.extensions as Record<string, unknown>[]).map((e) => ({
+        name: e.name ?? e.package,
+        version: e.version ?? null,
+      }))
+    : Array.isArray(extensionsData?.results)
     ? (extensionsData.results as Record<string, unknown>[]).map((e) => ({
         name: e.name ?? e.package,
         version: e.version ?? null,
       }))
     : [];
 
-  // Serve status — try datastore.status as a proxy for serve health
-  let serve: { running: boolean; port?: number; uptime?: string; grants?: number; scheduledWorkflows?: number } | null = null;
-  try {
-    await c.datastoreStatus();
-    serve = {
-      running: true,
-      port: parseInt(new URL(SERVE_URL.replace("ws", "http")).port || "9090", 10),
-    };
-  } catch {
-    serve = { running: false };
-  }
+  // Serve status — if we got model data back, serve is reachable
+  const serveReachable = modelsList.length > 0 || models.status === "fulfilled";
+  const serve = {
+    running: serveReachable,
+    port: serveReachable
+      ? parseInt(new URL(SERVE_URL.replace("ws", "http")).port || "9090", 10)
+      : undefined,
+  };
 
   return json({
     models: modelsList,
