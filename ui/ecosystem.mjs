@@ -29,10 +29,35 @@ function injectFonts() {
 
 // ── Layout ───────────────────────────────────────────────────────────────────
 
+// Repulsion pass: nudge overlapping entities apart
+function resolveOverlaps(entities, minDist) {
+  for (let iter = 0; iter < 12; iter++) {
+    let moved = false
+    for (let i = 0; i < entities.length; i++) {
+      for (let j = i + 1; j < entities.length; j++) {
+        const a = entities[i], b = entities[j]
+        const dx = b.x - a.x, dy = b.y - a.y
+        const dist = Math.sqrt(dx * dx + dy * dy)
+        if (dist < minDist && dist > 0) {
+          const overlap = (minDist - dist) / 2
+          const nx = dx / dist, ny = dy / dist
+          a.x -= nx * overlap; a.y -= ny * overlap
+          b.x += nx * overlap; b.y += ny * overlap
+          moved = true
+        } else if (dist === 0) {
+          a.x -= 5; b.x += 5; moved = true
+        }
+      }
+    }
+    if (!moved) break
+  }
+}
+
 function computeLayout(models, workflows, data) {
   const cx = WORLD_W / 2, cy = WORLD_H / 2
   const radius = Math.min(320, 100 + models.length * 13)
 
+  // Gators in circular layout with jitter
   const nodes = models.map((m, i) => {
     const angle = (i / Math.max(models.length, 1)) * Math.PI * 2 - Math.PI / 2
     const r = radius + (hashStr(m.name) % 50) - 25
@@ -46,6 +71,43 @@ function computeLayout(models, workflows, data) {
     }
   })
 
+  // Resolve gator-gator overlaps (90px clearance for labels)
+  resolveOverlaps(nodes, 90)
+
+  // Frogs in outer ring, offset from gator angles
+  const frogRadius = radius + 130
+  const frogs = workflows.slice(0, 8).map((w, i) => {
+    const angle = ((i + 0.5) / Math.max(workflows.slice(0, 8).length, 1)) * Math.PI * 2 + Math.PI / 4
+    const r = frogRadius + (hashStr(w.name + 'fr') % 40) - 20
+    return {
+      ...w,
+      x: cx + Math.cos(angle) * r * 0.85,
+      y: cy + Math.sin(angle) * r * 0.55,
+    }
+  })
+
+  // Resolve frog-frog overlaps (50px)
+  resolveOverlaps(frogs, 50)
+
+  // Resolve frog-gator overlaps (80px)
+  for (let iter = 0; iter < 8; iter++) {
+    let moved = false
+    for (const frog of frogs) {
+      for (const node of nodes) {
+        const dx = frog.x - node.x, dy = frog.y - node.y
+        const dist = Math.sqrt(dx * dx + dy * dy)
+        if (dist < 80 && dist > 0) {
+          const push = 80 - dist
+          frog.x += (dx / dist) * push
+          frog.y += (dy / dist) * push
+          moved = true
+        }
+      }
+    }
+    if (!moved) break
+  }
+
+  // Workflow edges
   const edges = workflows.map((w, i) => {
     if (nodes.length < 2) return null
     const fi = hashStr(w.name || `w${i}`) % nodes.length
@@ -53,12 +115,6 @@ function computeLayout(models, workflows, data) {
     if (ti === fi) ti = (ti + 1) % nodes.length
     return { from: nodes[fi], to: nodes[ti], workflow: w, idx: i }
   }).filter(Boolean)
-
-  const frogs = workflows.slice(0, 8).map((w, i) => ({
-    ...w,
-    x: cx + (hashStr(w.name + 'fx') % 500) - 250,
-    y: cy + 250 + (hashStr(w.name + 'fy') % 120) - 60,
-  }))
 
   return { nodes, edges, frogs }
 }
