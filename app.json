@@ -31,10 +31,19 @@
       }
     ]
   },
+  "backend": {
+    "entryPoint": "backend/start.sh",
+    "type": "exec",
+    "port": "auto",
+    "healthCheck": "/health",
+    "routes": "/api/apps/swamp-automation"
+  },
   "permissions": {
     "api": [
       "/api/apps/swamp-automation",
       "/api/apps/swamp-automation/*",
+      "/apps/swamp-automation/api",
+      "/apps/swamp-automation/api/*",
       "/api/chat",
       "/api/chat/*",
       "/api/status"
@@ -50,7 +59,7 @@
     "onEnableTimeout": 120
   },
   "dependencies": {
-    "commands": ["bash", "curl"],
+    "commands": ["bash", "curl", "deno"],
     "optionalCommands": ["swamp"]
   },
   "platform": {

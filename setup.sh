@@ -4,16 +4,38 @@ set -euo pipefail
 # swamp-automation KiroCrew app — setup script
 # Runs on install and enable. Idempotent.
 #
-# 1. Installs swamp CLI if not present
-# 2. Configures KiroCrew skills.extra_paths to find the upstream swamp skill
-# 3. Initializes a swamp repo if none exists
+# 1. Installs Deno if not present
+# 2. Installs swamp CLI if not present
+# 3. Configures KiroCrew skills.extra_paths to find the upstream swamp skill
+# 4. Initializes a swamp repo if none exists
 
 SWAMP_BIN="${HOME}/.local/bin/swamp"
+DENO_BIN="${HOME}/.deno/bin/deno"
 KIROCREW_CONFIG="${HOME}/.kiro/crew/config.json"
 SWAMP_SKILLS_DIR="${HOME}/.kiro/skills"
 SWAMP_WORKSPACE="${HOME}/swamp-workspace"
 
 log() { echo "[swamp-automation] $*"; }
+
+# ── 0. Install Deno ──────────────────────────────────────────────────────────
+
+install_deno() {
+  if command -v deno &>/dev/null; then
+    log "Deno already available: $(deno --version 2>/dev/null | head -1)"
+    return 0
+  fi
+
+  if [[ -x "$DENO_BIN" ]]; then
+    log "Deno binary exists at $DENO_BIN but not on PATH"
+    export PATH="${HOME}/.deno/bin:${PATH}"
+    return 0
+  fi
+
+  log "Installing Deno..."
+  curl -fsSL https://deno.land/install.sh | sh -s -- --yes 2>/dev/null
+  export PATH="${HOME}/.deno/bin:${PATH}"
+  log "Installed Deno: $(deno --version 2>/dev/null | head -1)"
+}
 
 # ── 1. Install swamp CLI ──────────────────────────────────────────────────────
 
@@ -135,6 +157,7 @@ ensure_swamp_skill() {
 
 main() {
   log "Setting up swamp-automation app..."
+  install_deno
   install_swamp
   configure_extra_paths
   ensure_swamp_skill
