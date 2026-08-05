@@ -537,9 +537,9 @@ export function EcosystemView({ models, workflows, data, runs, serve }) {
     const sx = e.clientX - rect.left, sy = e.clientY - rect.top
     const world = screenToWorld(sx, sy)
 
-    // Check if clicking on a gator (entity drag)
+    // Check if clicking on a gator or frog (entity drag)
     const hit = findHit(world.x, world.y, nodes, frogs)
-    if (hit && hit.type === 'model') {
+    if (hit && (hit.type === 'model' || hit.type === 'frog')) {
       dragRef.current = { mode: 'entity', lastX: e.clientX, lastY: e.clientY, entity: hit.entity, moved: false }
     } else {
       dragRef.current = { mode: 'pan', lastX: e.clientX, lastY: e.clientY, entity: null, moved: false }
