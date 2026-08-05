@@ -125,32 +125,42 @@ function computeLayout(models, workflows, data) {
   }).filter(Boolean)
 
   // Compute vine label positions and resolve their overlaps
-  const vineLabelW = 90, vineLabelH = 16
+  const vineLabelW = 100, vineLabelH = 14
   edges.forEach(e => {
     const x1 = e.from.x, y1 = e.from.y, x2 = e.to.x, y2 = e.to.y
-    e.labelX = (x1 + x2) / 2
-    e.labelY = (y1 + y2) / 2 - 35 - Math.abs(x2 - x1) * 0.04 - 8
+    const mx = (x1 + x2) / 2
+    const my = (y1 + y2) / 2 - 35 - Math.abs(x2 - x1) * 0.04
+    e.labelX = mx
+    e.labelY = my - 10
   })
 
-  // Push vine labels away from gators and frogs
-  for (let iter = 0; iter < 8; iter++) {
+  // Push vine labels away from gators (large clearance zone: gator labels extend far)
+  for (let iter = 0; iter < 12; iter++) {
     let moved = false
     for (const e of edges) {
       for (const n of nodes) {
         const dx = e.labelX - n.x, dy = e.labelY - n.y
-        const ox = (vineLabelW / 2 + 55) - Math.abs(dx)
-        const oy = (vineLabelH / 2 + 35) - Math.abs(dy)
+        // Gator zone: 60px horizontal from center, 45px above and 40px below center
+        const ox = (vineLabelW / 2 + 60) - Math.abs(dx)
+        const oy = (dy < 0) ? (vineLabelH / 2 + 45) - Math.abs(dy) : (vineLabelH / 2 + 40) - Math.abs(dy)
         if (ox > 0 && oy > 0) {
-          e.labelY -= oy + 4
+          // Push in the direction with less overlap; prefer vertical
+          if (Math.abs(dy) < 30) {
+            // Too close vertically — push away from gator center
+            e.labelY += (dy >= 0 ? 1 : -1) * (oy + 6)
+          } else {
+            e.labelY += (dy >= 0 ? 1 : -1) * (oy + 4)
+          }
           moved = true
         }
       }
+      // Also push away from frogs
       for (const f of frogs) {
         const dx = e.labelX - f.x, dy = e.labelY - f.y
-        const ox = (vineLabelW / 2 + 35) - Math.abs(dx)
-        const oy = (vineLabelH / 2 + 25) - Math.abs(dy)
+        const ox = (vineLabelW / 2 + 40) - Math.abs(dx)
+        const oy = (vineLabelH / 2 + 30) - Math.abs(dy)
         if (ox > 0 && oy > 0) {
-          e.labelY -= oy + 4
+          e.labelY += (dy >= 0 ? 1 : -1) * (oy + 4)
           moved = true
         }
       }
@@ -159,16 +169,16 @@ function computeLayout(models, workflows, data) {
   }
 
   // Push vine labels away from each other
-  for (let iter = 0; iter < 8; iter++) {
+  for (let iter = 0; iter < 10; iter++) {
     let moved = false
     for (let i = 0; i < edges.length; i++) {
       for (let j = i + 1; j < edges.length; j++) {
         const a = edges[i], b = edges[j]
         const dx = b.labelX - a.labelX, dy = b.labelY - a.labelY
         const ox = vineLabelW - Math.abs(dx)
-        const oy = vineLabelH - Math.abs(dy)
+        const oy = (vineLabelH + 4) - Math.abs(dy)
         if (ox > 0 && oy > 0) {
-          const push = oy / 2 + 2
+          const push = oy / 2 + 3
           a.labelY -= push; b.labelY += push
           moved = true
         }
