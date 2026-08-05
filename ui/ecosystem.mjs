@@ -124,6 +124,59 @@ function computeLayout(models, workflows, data) {
     return { from: nodes[fi], to: nodes[ti], workflow: w, idx: i }
   }).filter(Boolean)
 
+  // Compute vine label positions and resolve their overlaps
+  const vineLabelW = 90, vineLabelH = 16
+  edges.forEach(e => {
+    const x1 = e.from.x, y1 = e.from.y, x2 = e.to.x, y2 = e.to.y
+    e.labelX = (x1 + x2) / 2
+    e.labelY = (y1 + y2) / 2 - 35 - Math.abs(x2 - x1) * 0.04 - 8
+  })
+
+  // Push vine labels away from gators and frogs
+  for (let iter = 0; iter < 8; iter++) {
+    let moved = false
+    for (const e of edges) {
+      for (const n of nodes) {
+        const dx = e.labelX - n.x, dy = e.labelY - n.y
+        const ox = (vineLabelW / 2 + 55) - Math.abs(dx)
+        const oy = (vineLabelH / 2 + 35) - Math.abs(dy)
+        if (ox > 0 && oy > 0) {
+          e.labelY -= oy + 4
+          moved = true
+        }
+      }
+      for (const f of frogs) {
+        const dx = e.labelX - f.x, dy = e.labelY - f.y
+        const ox = (vineLabelW / 2 + 35) - Math.abs(dx)
+        const oy = (vineLabelH / 2 + 25) - Math.abs(dy)
+        if (ox > 0 && oy > 0) {
+          e.labelY -= oy + 4
+          moved = true
+        }
+      }
+    }
+    if (!moved) break
+  }
+
+  // Push vine labels away from each other
+  for (let iter = 0; iter < 8; iter++) {
+    let moved = false
+    for (let i = 0; i < edges.length; i++) {
+      for (let j = i + 1; j < edges.length; j++) {
+        const a = edges[i], b = edges[j]
+        const dx = b.labelX - a.labelX, dy = b.labelY - a.labelY
+        const ox = vineLabelW - Math.abs(dx)
+        const oy = vineLabelH - Math.abs(dy)
+        if (ox > 0 && oy > 0) {
+          const push = oy / 2 + 2
+          a.labelY -= push; b.labelY += push
+          moved = true
+        }
+      }
+    }
+    if (!moved) break
+  }
+
   return { nodes, edges, frogs }
 }
 
@@ -282,12 +335,12 @@ function drawVine(ctx, edge, tick, zoom) {
     ctx.beginPath(); ctx.arc(ppx, ppy, 9, 0, Math.PI * 2); ctx.fill()
   }
 
-  // Workflow label (scaled)
+  // Workflow label (scaled, using pre-computed collision-free position)
   const lblSize = Math.max(8, Math.min(11, 9 / zoom))
   ctx.fillStyle = active ? T.cyan : 'rgba(34,211,238,0.4)'
   ctx.font = `${lblSize}px "JetBrains Mono", monospace`
   ctx.textAlign = 'center'
-  ctx.fillText((workflow.name || '').split('/').pop().slice(0, 22), mx, my - 8)
+  ctx.fillText((workflow.name || '').split('/').pop().slice(0, 22), edge.labelX, edge.labelY)
   ctx.textAlign = 'left'
 }
 
