@@ -208,7 +208,7 @@ function SwampApp() {
         h('div', { style: appStyles.controls },
           h('div', { style: appStyles.toggle },
             h('button', { style: appStyles.toggleBtn(view === 'dashboard'), onClick: () => setView('dashboard') }, 'Dashboard'),
-            h('button', { style: { ...appStyles.toggleBtn(view === 'ecosystem'), borderRight: 'none' }, onClick: () => setView('ecosystem') }, 'Ecosystem'),
+            h('button', { style: { ...appStyles.toggleBtn(view === 'ecosystem'), borderRight: 'none' }, onClick: () => setView('ecosystem') }, 'Ecosystem ✦'),
           ),
           h('button', { style: appStyles.refreshBtn, onClick: refresh },
             h(RefreshCw, { size: 10 }), lastRefresh ? timeAgo(lastRefresh.toISOString()) : '—'),
@@ -217,7 +217,21 @@ function SwampApp() {
       h('hr', { style: appStyles.divider }),
       view === 'dashboard'
         ? h(DashboardView, swampData)
-        : h(EcosystemLoader, swampData),
+        : h('div', null,
+          h('div', { style: {
+            display: 'flex', alignItems: 'center', gap: '0.5rem',
+            padding: '0.4rem 0.75rem', marginBottom: '0.75rem',
+            background: 'rgba(217,70,239,0.08)', border: '1px solid rgba(217,70,239,0.25)',
+            fontSize: '0.65rem', fontFamily: T.fontHud, color: T.fuchsia,
+            textTransform: 'uppercase', letterSpacing: '0.08em',
+          }},
+            '✦ Experimental',
+            h('span', { style: { color: T.muted, textTransform: 'none', letterSpacing: '0.02em' } },
+              '— this view is for fun. Feedback & ideas → '),
+            h('a', { href: 'https://github.com/webframp/kirocrew-swamp-automation/issues', target: '_blank', style: { color: T.cyan, textDecoration: 'none' } }, 'GitHub Issues'),
+          ),
+          h(EcosystemLoader, swampData),
+        ),
     ),
   )
 }
