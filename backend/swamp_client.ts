@@ -157,7 +157,7 @@ export class SwampQueryClient {
   }
 
   modelGet(nameOrId: string) {
-    return this.request("model.get", { nameOrId });
+    return this.request("model.get", { modelIdOrName: nameOrId });
   }
 
   workflowSearch(query?: string) {
