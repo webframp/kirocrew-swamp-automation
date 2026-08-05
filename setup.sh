@@ -96,32 +96,35 @@ configure_extra_paths() {
   fi
 
   # Check if extra_paths already contains our skills dir
-  if python3 -c "
+  if python3 - "$KIROCREW_CONFIG" "$SWAMP_SKILLS_DIR" <<'PYEOF'
 import json, sys
-with open('$KIROCREW_CONFIG') as f:
+config_path, skills_dir = sys.argv[1], sys.argv[2]
+with open(config_path) as f:
     cfg = json.load(f)
 paths = cfg.get('skills', {}).get('extra_paths', [])
-sys.exit(0 if '$SWAMP_SKILLS_DIR' in paths else 1)
-" 2>/dev/null; then
+sys.exit(0 if skills_dir in paths else 1)
+PYEOF
+  then
     log "skills.extra_paths already includes $SWAMP_SKILLS_DIR"
     return 0
   fi
 
   log "Adding $SWAMP_SKILLS_DIR to skills.extra_paths..."
-  python3 -c "
-import json
-with open('$KIROCREW_CONFIG', 'r') as f:
+  python3 - "$KIROCREW_CONFIG" "$SWAMP_SKILLS_DIR" <<'PYEOF'
+import json, sys
+config_path, skills_dir = sys.argv[1], sys.argv[2]
+with open(config_path, 'r') as f:
     cfg = json.load(f)
 if 'skills' not in cfg:
     cfg['skills'] = {}
 if 'extra_paths' not in cfg['skills']:
     cfg['skills']['extra_paths'] = []
-if '$SWAMP_SKILLS_DIR' not in cfg['skills']['extra_paths']:
-    cfg['skills']['extra_paths'].append('$SWAMP_SKILLS_DIR')
-with open('$KIROCREW_CONFIG', 'w') as f:
+if skills_dir not in cfg['skills']['extra_paths']:
+    cfg['skills']['extra_paths'].append(skills_dir)
+with open(config_path, 'w') as f:
     json.dump(cfg, f, indent=2)
     f.write('\n')
-"
+PYEOF
   log "Done — KiroCrew will now scan $SWAMP_SKILLS_DIR for skills"
 }
 

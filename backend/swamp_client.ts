@@ -34,7 +34,7 @@ export class SwampQueryClient {
   private connectPromise: Promise<void> | null = null;
   private pending = new Map<
     string,
-    { resolve: (data: Record<string, unknown>) => void; reject: (err: Error) => void }
+    { resolve: (data: Record<string, unknown>) => void; reject: (err: Error) => void; timer: number }
   >();
   private connectTimeoutMs: number;
   private requestTimeoutMs: number;
@@ -54,15 +54,17 @@ export class SwampQueryClient {
     if (this.connectPromise) return this.connectPromise;
 
     const wsUrl = this.token
-      ? `${this.url}?token=${this.token}`
+      ? (() => { const u = new URL(this.url); u.searchParams.set("token", this.token); return u.href.replace("http://", "ws://").replace("https://", "wss://") })()
       : this.url;
 
     this.connectPromise = new Promise<void>((resolve, reject) => {
+      const socket = new WebSocket(wsUrl);
+
       const timer = setTimeout(() => {
+        try { socket.close(); } catch { /* already closed */ }
+        this.connectPromise = null;
         reject(new Error(`Connection timeout after ${this.connectTimeoutMs}ms`));
       }, this.connectTimeoutMs);
-
-      const socket = new WebSocket(wsUrl);
 
       socket.onopen = () => {
         clearTimeout(timer);
@@ -73,6 +75,7 @@ export class SwampQueryClient {
 
       socket.onerror = (event) => {
         clearTimeout(timer);
+        try { socket.close(); } catch { /* already closed */ }
         this.connectPromise = null;
         const msg = event instanceof ErrorEvent
           ? event.message
@@ -88,6 +91,7 @@ export class SwampQueryClient {
         this.socket = null;
         this.connectPromise = null;
         for (const [id, pending] of this.pending) {
+          clearTimeout(pending.timer);
           pending.reject(new Error("WebSocket closed"));
           this.pending.delete(id);
         }
@@ -128,7 +132,7 @@ export class SwampQueryClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`Request timeout: ${type} after ${this.requestTimeoutMs}ms`));
-      }, this.requestTimeoutMs);
+      }, this.requestTimeoutMs) as unknown as number;
 
       this.pending.set(id, {
         resolve: (data) => {
@@ -139,6 +143,7 @@ export class SwampQueryClient {
           clearTimeout(timer);
           reject(err);
         },
+        timer,
       });
 
       this.socket!.send(JSON.stringify(msg));
@@ -175,9 +180,9 @@ export class SwampQueryClient {
 
   dataSearch(query?: string, model?: string, limit?: number) {
     const payload: Record<string, unknown> = {};
-    if (query) payload.query = query;
-    if (model) payload.model = model;
-    if (limit) payload.limit = limit;
+    if (query !== undefined) payload.query = query;
+    if (model !== undefined) payload.model = model;
+    if (limit !== undefined && !isNaN(limit)) payload.limit = limit;
     return this.request("data.search", Object.keys(payload).length ? payload : undefined);
   }
 

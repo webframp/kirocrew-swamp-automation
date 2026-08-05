@@ -194,7 +194,7 @@ async function handleStatus(): Promise<Response> {
   const serve = {
     running: serveReachable,
     port: serveReachable
-      ? parseInt(new URL(SERVE_URL.replace("ws", "http")).port || "9090", 10)
+      ? parseInt(new URL(currentServeUrl.replace("ws", "http")).port || "9090", 10)
       : undefined,
   };
 
@@ -223,7 +223,8 @@ async function handleWorkflows(): Promise<Response> {
 async function handleData(url: URL): Promise<Response> {
   const c = await getClient();
   const model = url.searchParams.get("model") ?? undefined;
-  const limit = parseInt(url.searchParams.get("limit") ?? "20", 10);
+  const rawLimit = parseInt(url.searchParams.get("limit") ?? "20", 10);
+  const limit = isNaN(rawLimit) ? 20 : Math.max(1, Math.min(rawLimit, 200));
   const result = await c.dataSearch(undefined, model, limit);
   return json(result);
 }
@@ -250,26 +251,28 @@ async function handleModelDescribe(url: URL): Promise<Response> {
 
 async function handleModelRun(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ error: "POST required" }, 405);
-  const body = await req.json();
-  const { model, method, input } = body;
+  let body: Record<string, unknown>;
+  try { body = await req.json(); } catch { return json({ error: "invalid JSON body" }, 400); }
+  const { model, method, input } = body as { model?: string; method?: string; input?: Record<string, unknown> };
   if (!model || !method) return json({ error: "model and method required" }, 400);
   let c: SwampQueryClient;
   try { c = await getClient(); } catch (err) { return errorResponse(err); }
   const payload: Record<string, unknown> = { modelOrType: model, method };
-  if (input) payload.input = input;
+  if (input && typeof input === "object") payload.input = input;
   const result = await c.request("model.method.run", payload);
   return json(result);
 }
 
 async function handleWorkflowRun(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ error: "POST required" }, 405);
-  const body = await req.json();
-  const { workflow, inputs } = body;
+  let body: Record<string, unknown>;
+  try { body = await req.json(); } catch { return json({ error: "invalid JSON body" }, 400); }
+  const { workflow, inputs } = body as { workflow?: string; inputs?: Record<string, unknown> };
   if (!workflow) return json({ error: "workflow name required" }, 400);
   let c: SwampQueryClient;
   try { c = await getClient(); } catch (err) { return errorResponse(err); }
   const payload: Record<string, unknown> = { workflowIdOrName: workflow };
-  if (inputs) payload.inputs = inputs;
+  if (inputs && typeof inputs === "object") payload.inputs = inputs;
   const result = await c.request("workflow.run", payload);
   return json(result);
 }
