@@ -1,0 +1,59 @@
+{
+  "name": "swamp-automation",
+  "version": "0.1.0",
+  "displayName": "Swamp Automation",
+  "description": "AI-native automation with typed models, versioned data, and workflow orchestration. Brings swamp into KiroCrew as a first-class citizen with a synthwave-themed dashboard for exploring models, workflows, data, and serve status.",
+  "author": "webframp",
+  "license": "MIT",
+  "tags": [
+    "automation",
+    "infrastructure",
+    "developer-tools",
+    "orchestration",
+    "agents"
+  ],
+  "highlights": [
+    "Wires KiroCrew agents to prefer swamp for all automation tasks",
+    "Ships the upstream swamp skill without duplication — always in sync with the CLI",
+    "Synthwave-themed dashboard showing models, workflows, data, and serve status",
+    "Installs swamp CLI and configures skill discovery automatically on enable",
+    "Agent with shell access for direct swamp CLI interaction"
+  ],
+  "agents": ["agents/swamp.json"],
+  "skills": ["skills/swamp-automation"],
+  "ui": {
+    "entry": "ui/index.mjs",
+    "pages": [
+      {
+        "route": "/swamp-automation",
+        "label": "Swamp",
+        "icon": "Waves"
+      }
+    ]
+  },
+  "permissions": {
+    "api": [
+      "/api/apps/swamp-automation",
+      "/api/apps/swamp-automation/*",
+      "/api/chat",
+      "/api/chat/*",
+      "/api/status"
+    ],
+    "events": ["notification", "slots"],
+    "mcpTools": [],
+    "storage": true,
+    "network": true
+  },
+  "setup": {
+    "onInstall": "bash setup.sh",
+    "onEnable": "bash setup.sh",
+    "onEnableTimeout": 120
+  },
+  "dependencies": {
+    "commands": ["bash", "curl"],
+    "optionalCommands": ["swamp"]
+  },
+  "platform": {
+    "os": ["macos", "linux"]
+  }
+}
