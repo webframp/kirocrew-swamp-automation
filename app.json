@@ -22,7 +22,7 @@
   "agents": ["agents/swamp.json"],
   "skills": ["skills/swamp-automation"],
   "ui": {
-    "entry": "ui/index.mjs",
+    "entry": "index.mjs",
     "pages": [
       {
         "route": "/swamp-automation",
