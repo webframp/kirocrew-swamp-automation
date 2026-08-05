@@ -177,6 +177,28 @@ async function handleExtensions(): Promise<Response> {
   return json(result);
 }
 
+async function handleModelDescribe(url: URL): Promise<Response> {
+  const model = url.searchParams.get("model");
+  if (!model) return json({ error: "model param required" }, 400);
+  const c = await getClient();
+  const result = await c.modelGet(model);
+  return json(result);
+}
+
+async function handleModelRun(req: Request): Promise<Response> {
+  if (req.method !== "POST") return json({ error: "POST required" }, 405);
+  const body = await req.json();
+  const { model, method, input } = body;
+  if (!model || !method) return json({ error: "model and method required" }, 400);
+  const c = await getClient();
+  // model.method.run is a streaming operation — we use a simpler request
+  // that waits for the done/error frame
+  const payload: Record<string, unknown> = { modelOrType: model, method };
+  if (input) payload.input = input;
+  const result = await c.request("model.method.run", payload);
+  return json(result);
+}
+
 function handleHealth(): Response {
   return json({ ok: true, serveUrl: SERVE_URL, connected: client?.connected ?? false });
 }
@@ -215,6 +237,10 @@ async function handler(req: Request): Promise<Response> {
         return await handleStatus();
       case "/models":
         return await handleModels();
+      case "/model/describe":
+        return await handleModelDescribe(url);
+      case "/model/run":
+        return await handleModelRun(req);
       case "/workflows":
         return await handleWorkflows();
       case "/data":
